@@ -2372,13 +2372,15 @@ Control_writeAccessControlObject(MmsMapping* self, MmsDomain* domain, const char
 
             MmsValue* operTm = getOperParameterOperTime(value);
 
+            bool timeActivated = false;
+
             if (operTm)
             {
                 controlObject->operateTime = MmsValue_getUtcTimeInMs(operTm);
 
                 if (controlObject->operateTime > Hal_getTimeInMs())
                 {
-                    controlObject->timeActivatedOperate = true;
+                    timeActivated = true;
                     controlObject->synchroCheck = synchroCheck;
                     controlObject->interlockCheck = interlockCheck;
                     controlObject->mmsConnection = connection;
@@ -2394,6 +2396,8 @@ Control_writeAccessControlObject(MmsMapping* self, MmsDomain* domain, const char
 
                     if (checkResult == CONTROL_ACCEPTED)
                     {
+                        controlObject->timeActivatedOperate = true;
+
                         initiateControlTask(controlObject);
 
                         setState(controlObject, STATE_WAIT_FOR_ACTIVATION_TIME);
@@ -2418,7 +2422,7 @@ Control_writeAccessControlObject(MmsMapping* self, MmsDomain* domain, const char
 
             MmsValue_update(controlObject->oper, value);
 
-            if (controlObject->timeActivatedOperate == false)
+            if (timeActivated == false)
             {
                 CheckHandlerResult checkResult = CONTROL_ACCEPTED;
 
@@ -2536,7 +2540,15 @@ Control_writeAccessControlObject(MmsMapping* self, MmsDomain* domain, const char
                 if (controlObject->mmsConnection == connection)
                 {
                     indication = DATA_ACCESS_ERROR_SUCCESS;
-                    unselectObject(controlObject, SELECT_STATE_REASON_CANCELED, self);
+
+                    if (controlObject->timeActivatedOperate)
+                    {
+                        controlObject->timeActivatedOperate = false;
+                        abortControlOperation(controlObject, true, SELECT_STATE_REASON_CANCELED, self);
+                    }
+                    else
+                        unselectObject(controlObject, SELECT_STATE_REASON_CANCELED, self);
+
                     goto free_and_return;
                 }
                 else
@@ -2545,6 +2557,8 @@ Control_writeAccessControlObject(MmsMapping* self, MmsDomain* domain, const char
                     ControlObject_sendLastApplError(controlObject, connection, "Cancel",
                             CONTROL_ERROR_NO_ERROR, ADD_CAUSE_LOCKED_BY_OTHER_CLIENT,
                                 ctlNum, origin, true);
+
+                    goto free_and_return;
                 }
             }
             else
